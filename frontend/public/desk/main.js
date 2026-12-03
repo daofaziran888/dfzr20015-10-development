@@ -1,34 +1,16 @@
-import { $, list, action, notify } from "./client.js";
-const database = new Promise((resolve, reject) => {
-  const request = indexedDB.open("field-notebook-v1", 1);
-  request.onupgradeneeded = () =>
-    request.result.createObjectStore("observations", { keyPath: "id" });
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
-});
+import { $, action, notify } from "./client.js";
+import { listObservations, putObservation } from "./desk-store.js";
+import { bootDesk } from "./desk-app.js";
+
+// 原有「现场观察」日志：继续使用 field-notebook-v1 数据库的 observations 存储
+// （已由 desk-store 升级到 v2，存储与字段保持不变）。
 async function records() {
-  const db = await database;
-  return new Promise((resolve, reject) => {
-    const request = db
-      .transaction("observations")
-      .objectStore("observations")
-      .getAll();
-    request.onsuccess = () =>
-      resolve(
-        request.result.sort((a, b) => b.created.localeCompare(a.created)),
-      );
-    request.onerror = () => reject(request.error);
-  });
+  return listObservations();
 }
 async function store(row) {
-  const db = await database;
-  await new Promise((resolve, reject) => {
-    const tx = db.transaction("observations", "readwrite");
-    tx.objectStore("observations").put(row);
-    tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error || new Error("本机存储不可用"));
-  });
+  return putObservation(row);
 }
+
 const draftKey = "field-notebook-draft";
 let draft = { id: crypto.randomUUID(), point: null };
 try {
@@ -76,19 +58,26 @@ action($("locate"), "click", async () => {
   notify("定位已加入草稿");
 });
 async function refresh() {
-  list(
-    await records(),
-    (el, row) => {
-      const title = document.createElement("strong"),
-        text = document.createElement("p"),
-        meta = document.createElement("small");
-      title.textContent = row.site;
-      text.textContent = row.note;
-      meta.textContent = `${new Date(row.created).toLocaleString()} · ${coordinates(row.point)}`;
-      el.append(title, text, meta);
-    },
-    "本机尚无观察记录。",
-  );
+  const items = await records();
+  const box = $("items");
+  box.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "本机尚无观察记录。";
+    box.append(empty);
+    return;
+  }
+  for (const row of items) {
+    const el = document.createElement("article");
+    const title = document.createElement("strong");
+    const text = document.createElement("p");
+    const meta = document.createElement("small");
+    title.textContent = row.site;
+    text.textContent = row.note;
+    meta.textContent = `${new Date(row.created).toLocaleString()} · ${coordinates(row.point)}`;
+    el.append(title, text, meta);
+    box.append(el);
+  }
 }
 action($("form"), "submit", async () => {
   saveDraft();
@@ -115,6 +104,10 @@ action($("export"), "click", async () => {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 });
 refresh().catch((e) => notify(e.message, true));
+
+// 代班签收 / 任务队列 / 确认核对模块（手机端派发任务能力）。
+bootDesk().catch((e) => notify(e?.message || "代班模块启动失败", true));
+
 if ("serviceWorker" in navigator)
   navigator.serviceWorker
     .register("./sw.js")

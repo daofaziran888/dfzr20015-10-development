@@ -74,3 +74,17 @@ npm run build
 ## 工作台使用
 
 移动入口 /desk/index.html。使用 HTTPS 或 localhost 首次在线打开。草稿存于 localStorage，确认的日志存于 IndexedDB。支持定位、离线重开及 JSON 导出，数据按设备及站点保留。
+
+## 手机端代班签收（/desk）
+
+`public/desk/` 是独立的手机端 PWA（原生 ESM + IndexedDB，不依赖构建）。任务派发的代班交接在该页面完成，领域规则集中在 `public/desk/delegation-core.js`（无 DOM 依赖，测试见 `public/desk/delegation-core.test.js`，随 `npm test` 一起运行），持久化在 `public/desk/desk-store.js`（数据库 `field-notebook-v1` v2 的 `desk_state` 存储），界面装配在 `public/desk/desk-app.js`。
+
+- **代班签收凭据**：一份凭据只覆盖「指定任务 + 日期 + 地块」三元组，记录凭据编号（如 `RCPT-DL-20261203`）、凭据码、原接单人、接班人、签发/签收时间与权限；越界材料用该凭据提交会被 `RECEIPT_SCOPE_MISMATCH` 拦截。
+- **在途材料与接收回执**：每条离线材料入队即生成 `ACK-*` 接收回执；队列恢复（入口二）与代班凭据确认（入口一）共用同一套提交台账。
+- **幂等**：材料按 `dedupeKey` 去重；已成功确认的巡检无论从哪个入口重放，都只复用原确认号（`CF-*`）并累计重放拦截，不另建有效记录。
+- **署名保留**：记录同时保存 `collectorName`（采集人，始终取材料原署名）与 `handledByName`（接手/代班办理人，凭据签收人），代班人不会被写成原采集者。
+- **范围外待补办**：例如东垄凭据只覆盖「东垄巡检 · 当天 · 东垄」，当天独立的「田边观察」（地块田边）恢复时不会被确认，保留为原采集人张三的待补办材料，可由本人通过「原采集人本人补办」办理。
+- **手机核对**：「确认结果 · 从手机核对」面板与 `window.FieldDesk.verify()` 输出结构化报告：凭据范围、唯一范围确认结果 `CF-SCOPE-<receiptId>`、东垄任务两位采集者、田边观察的办理责任人、重复组与重放拦截次数。页面首次打开自动播种东垄/田边交接场景，「重置交接场景」可回到初始态，「一键走完标准交接并核对」可幂等演练完整剧本。
+
+自动化核对可直接在浏览器控制台或 Playwright 中调用 `await window.FieldDesk.runCanonicalFlow()` 与 `window.FieldDesk.verify()`；所有写操作均持久化到 IndexedDB，刷新后仍在。
+

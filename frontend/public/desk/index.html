@@ -1,32 +1,194 @@
-<!doctype html><html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#166554"><title>田间巡检记录助手</title><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./desk.css">
-</head><body><main><header><a href="/plot">业务模块</a><h1>田间巡检记录助手</h1><p>用手机记录点位与观察。首次打开后，可在离线状态下继续填写和保存。</p></header>
-<output id="status" aria-live="polite"></output><section>
-  <h2>现场观察</h2>
-  <form id="form">
-    <label
-      >点位名称<input
-        id="site"
-        required
-        maxlength="80"
-        autocomplete="off"
-        placeholder="例如：南坡二号样点" /></label
-    ><label
-      >观察笔记<textarea id="note" required maxlength="3000"></textarea>
-    </label>
-    <div class="controls">
-      <button id="locate" class="secondary" type="button">记录当前位置</button
-      ><small id="location"></small>
-    </div>
-    <p><button>保存到本机</button></p>
-  </form>
-</section>
-<section>
-  <div class="controls">
-    <h2>本机日志</h2>
-    <button id="export" class="secondary">导出日志</button>
-  </div>
-  <div id="items"></div>
-</section>
-</main><script type="module" src="./main.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#166554" />
+    <title>田间巡检记录助手 · 代班签收</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="stylesheet" href="./desk.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="/plot">业务模块</a>
+        <h1>田间巡检记录助手</h1>
+        <p>手机端任务派发与代班签收：凭据限定「任务 · 日期 · 地块」范围，接班人到田即可提交；在途材料保留采集人与接手人署名，并留有接收回执。</p>
+      </header>
+
+      <nav class="desk-nav" aria-label="手机端功能导航">
+        <a href="#section-tasks">任务派发</a>
+        <a href="#section-delegation">代班签收</a>
+        <a href="#section-submit">巡检提交</a>
+        <a href="#section-queue">在途队列</a>
+        <a href="#section-records">确认核对</a>
+        <a href="#section-field">现场观察</a>
+      </nav>
+
+      <output id="status" aria-live="polite"></output>
+      <output id="desk-status" class="desk-status" aria-live="polite"></output>
+
+      <section class="scene-bar" aria-label="交接场景与自检">
+        <div class="controls">
+          <button id="btn-reset-scenario" class="secondary" type="button">重置交接场景</button>
+          <button id="btn-canonical" class="secondary" type="button">一键走完标准交接并核对</button>
+          <button id="btn-export-verify" class="secondary" type="button">导出核对 JSON</button>
+        </div>
+        <p class="hint" id="scene-hint">
+          场景：2026-12-03，原接单人 <strong>张三</strong> 在交接前离线发起一条「东垄巡检」，当天还有一条独立的「田边观察」；
+          接班人 <strong>李四</strong> 签收代班凭据后办理东垄任务，田边观察不在凭据范围。
+        </p>
+      </section>
+
+      <section id="section-tasks" aria-labelledby="tasks-title">
+        <h2 id="tasks-title">任务派发 <span class="tag">手机端</span></h2>
+        <p class="hint">任务明确指定日期与地块。对需要代班的任务办理代班，系统向接班人签发只覆盖该三元组的签收凭据。</p>
+        <div id="task-list" class="card-list"></div>
+      </section>
+
+      <section id="section-delegation" aria-labelledby="delegate-title">
+        <h2 id="delegate-title">代班办理 · 代班签收凭据</h2>
+        <form id="receipt-form">
+          <label>
+            指定任务
+            <select id="delegate-task"></select>
+          </label>
+          <label>
+            接班人（代班人）姓名
+            <input id="delegate-substitute" list="person-list" value="李四" required maxlength="20" autocomplete="off" />
+            <datalist id="person-list">
+              <option value="李四"></option>
+              <option value="张三"></option>
+              <option value="王五"></option>
+              <option value="赵六"></option>
+            </datalist>
+          </label>
+          <div id="delegate-scope-preview" class="scope-preview" aria-live="polite"></div>
+          <div class="controls">
+            <button id="btn-issue-receipt" type="submit">办理代班：签发凭据并由接班人签收</button>
+          </div>
+        </form>
+        <div id="receipt-card"></div>
+        <details class="ledger-details">
+          <summary>全部签收凭据</summary>
+          <div id="receipt-list" class="card-list"></div>
+        </details>
+      </section>
+
+      <section id="section-submit" aria-labelledby="submit-heading">
+        <h2 id="submit-heading">巡检提交页 <span id="submit-task-badge" class="tag"></span></h2>
+        <div id="submit-credential-banner" class="credential-banner" aria-live="polite"></div>
+        <form id="submit-form">
+          <label>
+            提交任务
+            <select id="submit-task"></select>
+          </label>
+          <label>
+            提交人（采集人署名，不会被代班人覆盖）
+            <input id="submit-collector" value="李四" required maxlength="20" autocomplete="off" />
+          </label>
+          <label>
+            巡检标题
+            <input id="submit-title" maxlength="80" placeholder="例如：东垄巡检 · 接班人本人巡检" autocomplete="off" />
+          </label>
+          <div class="form-grid">
+            <label>
+              作物阶段
+              <select id="submit-stage">
+                <option>返青期</option>
+                <option selected>分蘖期</option>
+                <option>拔节期</option>
+                <option>抽穗期</option>
+                <option>灌浆期</option>
+                <option>成熟期</option>
+              </select>
+            </label>
+            <label>
+              长势评分
+              <select id="submit-score">
+                <option>优</option>
+                <option selected>良</option>
+                <option>一般</option>
+                <option>差</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            巡检笔记
+            <textarea id="submit-note" maxlength="3000" placeholder="记录田间观察、作物长势与问题"></textarea>
+          </label>
+          <div class="controls">
+            <button id="submit-locate" class="secondary" type="button">记录当前位置</button>
+            <small id="submit-location">尚未定位</small>
+          </div>
+          <div class="controls">
+            <button id="btn-save-draft" class="secondary" type="button">暂存为在途材料</button>
+            <button id="btn-submit-inspection" type="submit">提交巡检（凭代班凭据）</button>
+          </div>
+        </form>
+        <div class="inline-panel">
+          <h3>同任务在途材料（两个入口共用同一去重台账）</h3>
+          <div id="submit-material-list" class="card-list"></div>
+        </div>
+      </section>
+
+      <section id="section-queue" aria-labelledby="queue-title">
+        <div class="controls section-head">
+          <h2 id="queue-title">本机队列 · 在途材料与接收回执</h2>
+          <button id="btn-flush-queue" class="secondary" type="button">恢复全部队列材料</button>
+        </div>
+        <p class="hint">
+          材料入队即留下接收回执（ACK 编号）。恢复提交时，东垄材料凭代班凭据核验并幂等确认；
+          田边观察超出签收范围，不被确认，保留为原采集人张三的待补办材料。
+        </p>
+        <div id="queue-list" class="card-list"></div>
+        <details class="ledger-details" open>
+          <summary>办理日志 / 重放拦截记录</summary>
+          <div id="event-log" class="event-log"></div>
+        </details>
+      </section>
+
+      <section id="section-records" aria-labelledby="records-title">
+        <div class="controls section-head">
+          <h2 id="records-title">确认结果 · 从手机核对</h2>
+          <button id="btn-verify" class="secondary" type="button">重新核对</button>
+        </div>
+        <div id="verify-report" class="verify-report" aria-live="polite"></div>
+        <h3>已确认有效记录（同一份重放不另建）</h3>
+        <div id="record-list" class="card-list"></div>
+      </section>
+
+      <section id="section-field" aria-labelledby="field-title">
+        <h2 id="field-title">现场观察（通用本机日志）</h2>
+        <form id="form">
+          <label
+            >点位名称<input
+              id="site"
+              required
+              maxlength="80"
+              autocomplete="off"
+              placeholder="例如：南坡二号样点" /></label
+          >
+          <label
+            >观察笔记<textarea id="note" required maxlength="3000"></textarea>
+          </label>
+          <div class="controls">
+            <button id="locate" class="secondary" type="button">记录当前位置</button>
+            <small id="location"></small>
+          </div>
+          <p><button>保存到本机</button></p>
+        </form>
+      </section>
+
+      <section id="section-log" aria-labelledby="log-title">
+        <div class="controls">
+          <h2 id="log-title">本机日志</h2>
+          <button id="export" class="secondary">导出日志</button>
+        </div>
+        <div id="items"></div>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
